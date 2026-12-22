@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>ZedSilverBySUGAR</title>
+<link rel="icon" href="../icons/logo32.png"><link rel="stylesheet" href="panel.css"></head>
+<body>
+<header>
+  <h1><img src="../icons/logo128.png" alt="" class="logo"><span>ZedSilverBySUGAR<small>Silver desktop assessment</small></span><small id="ver"></small></h1>
+  <div id="status" class="status" role="status"></div>
+  <div class="progress" hidden><div id="bar"></div></div>
+</header>
+<div id="update" class="banner warn" hidden></div>
+<main>
+  <section class="card">
+    <div id="hint"></div>
+    <div id="cases"></div>
+    <details id="pick" hidden><summary>Leave out a clause</summary><p class="small">Untick anything you did not find OK. It stays empty for you to answer in the portal.</p><div id="clauses"></div></details>
+    <label id="okRow" class="ok" hidden><input id="ok" type="checkbox"> <span>I have checked the photos and documents of this case</span></label>
+    <button id="go" class="big" hidden></button>
+    <button id="stop" class="wide" hidden>Stop</button>
+    <p class="small">You press <b>Final Submit</b> yourself. The extension never does.</p>
+  </section>
+  <section id="report"></section>
+  <details class="card"><summary>Advanced: change the remarks</summary>
+    <p class="small">Saved on this computer. Clear a box to get your sheet's remark back.</p>
+    <button id="alt31">Use the other 3.1 remark (audit results)</button>
+    <div id="edit"></div>
+  </details>
+</main>
+<script src="../lib/remarks.js"></script><script src="panel.js"></script>
+</body></html>
