@@ -74,16 +74,18 @@
 
   // ---- filling
   async function fillCase(codes, prefix) {
-    const left = []; let done = 0, halted = false;
+    const left = [], tech = []; let done = 0, halted = false;
+    const nums = codes.filter((c) => /^\d/.test(c));
+    for (let i = 0; i < nums.length && !stop; i += 6) { status(`${prefix}Opening documents`); progress(i, nums.length); await send({ action: 'openAll', codes: nums.slice(i, i + 6) }); }
     for (let i = 0; i < codes.length; i++) {
       if (stop) { halted = true; left.push(...codes.slice(i).map((c) => `${c}: not reached, you pressed Stop`)); break; }
       const code = codes[i];
       status(`${prefix}Filling ${code} (${i + 1} of ${codes.length})`); progress(i + 1, codes.length);
       const r = /^\d/.test(code) ? await send({ action: 'fillClause', code, remark: remark(code) }) : await send({ action: 'fillBasic', kind: code, remark: remark(code) });
-      if (r && r.ok) { if (!r.skipped) done++; } else left.push(`${code}: ${(r && r.error) || 'no answer from the page'}`);
+      if (r && r.ok) { if (!r.skipped) done++; } else { left.push(`${code}: ${(r && r.error) || 'no answer from the page'}`); if (r && r.debug) tech.push(`${code} -> ${r.debug}`); }
     }
     if (!halted) { const e = await send({ action: 'setNotExempted' }); if (!e || !e.ok) left.push('Exempted = No: ' + ((e && e.error) || 'not set')); }
-    return { done, left };
+    return { done, left, tech };
   }
   async function guarded(fn) {
     busy = true; stop = false; seq++;
@@ -95,7 +97,8 @@
   function report(title, res, skipped) {
     const left = res.left.concat(skipped || []);
     $('#report').append(h('div', { className: 'card' }, h('h3', {}, title), h('div', {}, `${res.done} filled` + (left.length ? `, ${left.length} left for you:` : '. Ready for your Final Submit.')),
-      left.length ? h('ul', {}, left.map((x) => h('li', {}, x))) : null));
+      left.length ? h('ul', {}, left.map((x) => h('li', {}, x))) : null,
+      res.tech && res.tech.length ? h('details', {}, h('summary', {}, 'Technical details for support'), h('p', { className: 'small tech' }, res.tech.join('\n'))) : null));
   }
   function finalCard(complete) {
     if (!complete) return;

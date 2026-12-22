@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ZedSilverBySUGAR",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Fills the Silver desktop assessment remarks after the assessor has checked the case. Never presses Final Submit.",
   "permissions": [
     "sidePanel",

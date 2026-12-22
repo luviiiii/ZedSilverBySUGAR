@@ -32,9 +32,17 @@
   const rows = () => (paneE() ? $$('tr', paneE()).filter((r) => r.firstElementChild && r.firstElementChild.tagName === 'TH' && /^\d+\.\d+$/.test(txt(r.firstElementChild))) : []);
   const rowOf = (code) => rows().find((r) => txt(r.firstElementChild) === code);
   const answer = (r) => { const t = r && r.children[3] ? txt(r.children[3]) : ''; return /^Yes/i.test(t) ? 'Yes' : /^No/i.test(t) ? 'No' : ''; };
-  const docs = (r) => $$('a[href]', r).filter((a) => /Evidences|Photos|\.pdf|\.jpe?g|\.png/i.test(a.getAttribute('href') || ''));
+  /** Every document/picture icon of a clause. PDFs are plain links; pictures can be links or icons with only a click action. */
+  function docs(r) {
+    const act = (e) => [e.getAttribute('ng-click'), e.getAttribute('data-ng-click'), e.getAttribute('onclick')].filter(Boolean).join(' ');
+    const out = $$('a[href], a[ng-click], button, input[type=image], [ng-click], [data-ng-click], [onclick], [data-toggle="modal"], [data-bs-toggle="modal"]', r)
+      .filter((e) => /Evidences|Photos|\.(pdf|jpe?g|png|jfif|webp|gif|bmp|heic)/i.test(e.getAttribute('href') || '') || (r.children[2] && r.children[2].contains(e)))
+      .filter((e) => !e.closest('.ng-hide') && !/UpdateConfirmance|Exempt|delete|remove|upload|save|submit|edit/i.test(act(e)) && e.type !== 'radio' && e.type !== 'checkbox');
+    return out.filter((e) => !out.some((o) => o !== e && e.contains(o)));      // innermost only: the click bubbles up to the rest
+  }
+  const describe = (r) => docs(r).map((e) => `${e.tagName.toLowerCase()}|${(e.getAttribute('ng-click') || e.getAttribute('onclick') || '').replace(/\(.*/, '()')}|${(e.getAttribute('href') || '').split('?')[0].replace(/[^/]*$/, '').slice(-40)}`).join('; ').slice(0, 900);
   const clauseBtn = (r) => $$('[ng-click^="UpdateConfirmanceNo"]', r).find(visible);
-  const basicBtns = (fn, word) => (paneB() ? $$(`[ng-click^="${fn}"]`, paneB()).filter((b) => visible(b) && word.test(cap(b))) : []);
+  const basicBtns = (fn, word) => (paneB() ? $$(`[ng-click^="${fn}"]`, paneB()).filter((b) => !b.closest('.modal') && visible(b) && word.test(cap(b))) : []);
   const BASIC = { SITE: { fn: 'ValidateSiteExteriorPhotos', modal: 'ValidateSiteExterior' }, PRODUCT: { fn: 'ValidateProduct', modal: 'ValidateProduct' } };
 
   function getCase() {
@@ -55,22 +63,39 @@
   }
 
   // ---- acting
-  /** Click a document/photo the way the assessor does (this is what reveals Validate) without opening a new tab. */
-  async function openEl(el) {
-    el.addEventListener('click', (e) => e.preventDefault(), { capture: true, once: true });
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-    await sleep(120);
-    const m = $$('.modal.show').find((x) => $('img', x) && !$('textarea', x));
-    const c = m && ($('.modal-footer input, .modal-footer button', m) || $('img[onclick]', m) || $('[data-dismiss="modal"], .close, .btn-close', m));
-    if (c) { c.click(); await sleep(80); }
+  /** Pop-up animations are switched off while filling, so forms open and close at once. */
+  function noAnimation() {
+    if (document.getElementById('zs-fast')) return;
+    const st = document.createElement('style'); st.id = 'zs-fast';
+    st.textContent = '.modal,.modal-dialog,.modal-backdrop,.fade{transition:none!important;animation:none!important}';
+    document.head.append(st);
   }
-  async function dismissNotices(exceptId) {
-    for (let i = 0; i < 3; i++) {
-      const b = $$('.swal2-confirm, .swal-button--confirm, .sweet-alert.visible .confirm, .bootbox .btn-primary').find(visible)
-        || $$('.modal.show').filter((m) => m.id !== exceptId && !$('textarea', m) && !$('input[type=checkbox]', m)).map((m) => $$('button, input[type=button], a.btn', m).find((x) => /^(ok|close)$/i.test(cap(x)))).find(Boolean);
-      if (!b) return;
-      b.click(); await sleep(350);
+  /** Press a pop-up's close control until it is really gone. */
+  async function closeModal(m, controls) {
+    for (let i = 0; i < 12 && shown(m); i++) { const c = controls(m); if (!c) return; c.click(); await waitFor(() => !shown(m), 200, 20); }
+  }
+  const imagePopup = () => $$('.modal.show').find((x) => $('img', x) && !$('textarea', x) && shown(x));
+  const closeImage = async () => { const m = imagePopup(); if (m) await closeModal(m, (x) => $('.modal-footer input, .modal-footer button', x) || $('img[onclick]', x) || $('[data-dismiss="modal"], [data-bs-dismiss="modal"], .close, .btn-close', x)); };
+  /** Click a document/photo the way the assessor does (this is what reveals Validate) without opening a new tab. */
+  function clickDoc(el) {
+    const stop = (e) => e.preventDefault();
+    el.addEventListener('click', stop, { capture: true, once: true });
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+  }
+  /** Fast pass: click them all. Slow pass: one at a time, waiting for each picture to show and closing it. */
+  async function openDocs(els, slow) {
+    for (const el of els) {
+      clickDoc(el);
+      if (slow) { await waitFor(imagePopup, 500, 25); await sleep(150); await closeImage(); } else await sleep(35);
     }
+    if (!slow) await waitFor(imagePopup, 60, 20);
+    await closeImage();
+  }
+  const noticeBtn = (exceptId) => $$('.swal2-confirm, .swal-button--confirm, .sweet-alert.visible .confirm, .bootbox .btn-primary').find(visible)
+    || $$('.modal.show').filter((m) => m.id !== exceptId && shown(m) && !$('textarea', m) && !$('input[type=checkbox]', m)).map((m) => $$('button, input[type=button], a.btn', m).find((x) => /^(ok|close)$/i.test(cap(x)))).find(Boolean);
+  async function dismissNotices(exceptId) {
+    for (let i = 0; i < 4; i++) { const b = noticeBtn(exceptId); if (!b) return i; b.click(); await waitFor(() => noticeBtn(exceptId) !== b, 400, 20); }
+    return 4;
   }
   /** Which radio is "Yes": by its value or label; falls back to the first of exactly two. */
   function yesRadio(modal) {
@@ -78,68 +103,89 @@
     const lab = (r) => txt(r.id && $(`label[for="${CSS.escape(r.id)}"]`, modal)) || txt(r.closest('label')) || '';
     return rs.find((r) => /^(yes|true)$/i.test(r.value) || /^yes\b/i.test(lab(r))) || (rs.length === 2 ? rs[0] : null);
   }
-  async function fillYes(btn, modalId, remark, verify) {
-    await dismissNotices(modalId);
-    btn.click();
-    const modal = await waitFor(() => { const m = document.getElementById(modalId); return shown(m) ? m : null; }, 5000);
+  async function fillYes(btnNow, modalId, remark, verify) {
+    noAnimation(); await dismissNotices(modalId);
+    const formLike = (m) => shown(m) && $('textarea', m) && $$('input[type=radio]', m).length >= 2 && !$('input[type=checkbox]', m);
+    const before = new Set($$('.modal').filter(shown));
+    const find = () => { const m = document.getElementById(modalId); return shown(m) ? m : $$('.modal').find((x) => !before.has(x) && formLike(x)); };
+    let modal = null;
+    for (let i = 0; i < 3 && !modal; i++) {
+      const b = btnNow(); if (!b) break;
+      b.click(); modal = await waitFor(find, 2500, 20);
+      if (!modal) { await closeImage(); await dismissNotices(modalId); }
+    }
     if (!modal) return { ok: false, error: 'the form did not open' };
-    const close = async () => { const m = document.getElementById(modalId); if (shown(m)) { const c = $('input[type=button], button[data-dismiss="modal"], .close, .btn-close', m); if (c) c.click(); await sleep(250); } };
+    const close = () => closeModal(modal, (m) => $('input[type=button], button[data-dismiss="modal"], button[data-bs-dismiss="modal"], .close, .btn-close', m));
     const fail = async (error) => { await close(); return { ok: false, error }; };
     const yes = yesRadio(modal);
     if (!yes) return fail('the Yes option was not found');
-    for (let i = 0; i < 3 && !yes.checked; i++) { yes.click(); await sleep(200); await dismissNotices(modalId); }
+    for (let i = 0; i < 3 && !yes.checked; i++) { yes.click(); await waitFor(() => yes.checked, 200, 20); await dismissNotices(modal.id); }
     if (!yes.checked) return fail('could not select Yes');
     const ta = $('textarea', modal), sub = $('input[type=submit], button[type=submit]', modal);
     if (!ta || !sub) return fail('the remark box or Submit was not found');
     if (ta.maxLength > 0 && remark.length > ta.maxLength) return fail(`the portal allows only ${ta.maxLength} letters here and the remark has ${remark.length}`);
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, remark);
     ta.dispatchEvent(new Event('input', { bubbles: true })); ta.dispatchEvent(new Event('change', { bubbles: true }));
-    await sleep(80);
+    await sleep(20);
     sub.click();
-    await sleep(250); await dismissNotices(modalId);
-    const saved = await waitFor(verify, 10000, 150);       // the portal often leaves the form open: trust the page, not the form
-    await close();
+    const end = Date.now() + 10000; let saved = false;      // the portal often leaves the form open: trust the page, not the form
+    while (!(saved = !!verify()) && Date.now() < end) { await dismissNotices(modal.id); await sleep(30); }
+    await dismissNotices(modal.id); await close();
     return saved ? { ok: true } : { ok: false, error: 'could not confirm that the portal saved it' };
   }
   const guard = () => (level() === 'Silver' ? null : { ok: false, error: 'this is not a Silver case' });
 
+  /** Opens the documents of several clauses up front, so their Validate buttons are ready when their turn comes. */
+  async function openAll({ codes }) {
+    const g = guard(); if (g) return g;
+    noAnimation();
+    for (const c of codes) { const r = rowOf(c); if (r && !answer(r) && !clauseBtn(r)) await openDocs(docs(r), false); }
+    return { ok: true };
+  }
   async function fillClause({ code, remark }) {
     const g = guard(); if (g) return g;
     let r = rowOf(code);
     if (!r) return { ok: false, error: 'not found on this page' };
     if (answer(r)) return { ok: true, skipped: true };
-    if (!clauseBtn(r)) for (const a of docs(r)) await openEl(a);
-    const btn = await waitFor(() => { r = rowOf(code); return r && clauseBtn(r); }, 6000);
-    if (!btn) return { ok: false, error: docs(rowOf(code)).length ? 'Validate did not appear after opening the documents' : 'no document is uploaded, so Validate is not shown' };
-    return fillYes(btn, 'AssessorRemarks', remark, () => answer(rowOf(code)) === 'Yes');
+    const ready = () => { r = rowOf(code); return r && clauseBtn(r); };
+    if (!docs(r).length && !ready()) return { ok: false, error: 'no document is uploaded, so Validate is not shown' };
+    if (!(await waitFor(ready, 1500, 30))) { await openDocs(docs(rowOf(code)), true); await waitFor(ready, 4000, 30); }
+    if (!ready()) return { ok: false, error: `Validate did not appear after opening ${docs(rowOf(code)).length} documents`, debug: describe(rowOf(code)) };
+    return fillYes(ready, 'AssessorRemarks', remark, () => answer(rowOf(code)) === 'Yes');
   }
   async function fillBasic({ kind, remark }) {
     const g = guard(); if (g) return g;
     const b = BASIC[kind];
     if (!paneB()) return { ok: false, error: 'the Basic Info tab was not found' };
-    if (!basicBtns(b.fn, /validate/i).length) {
-      if (basicBtns(b.fn, /^edit$/i).length) return { ok: true, skipped: true };
-    }
-    for (const i of $$('img', paneB()).filter((x) => /Photos/i.test(x.getAttribute('src') || ''))) await openEl(i);
-    if (!(await waitFor(() => basicBtns(b.fn, /validate/i).length, 6000))) return { ok: false, error: 'Validate did not appear after opening the photos' };
+    const left = () => basicBtns(b.fn, /validate/i);
+    if (!left().length && basicBtns(b.fn, /^edit$/i).length) return { ok: true, skipped: true };
+    noAnimation();
+    const pics = () => $$('img', paneB()).filter((x) => !x.closest('.modal') && /Photos/i.test(x.getAttribute('src') || ''));
+    if (!left().length) await openDocs(pics(), false);
+    if (!(await waitFor(() => left().length, 1500, 30))) { await openDocs(pics(), true); await waitFor(() => left().length, 4000, 30); }
+    if (!left().length) return { ok: false, error: 'Validate did not appear after opening the photos' };
     for (let n = 0; n < 30; n++) {                         // a unit can have several products: one form each
-      const left = basicBtns(b.fn, /validate/i);
-      if (!left.length) return { ok: true };
-      const res = await fillYes(left[0], b.modal, remark, () => basicBtns(b.fn, /validate/i).length < left.length);
-      if (!res.ok) return res;
+      const count = left().length;
+      if (!count) return { ok: true };
+      let res = await fillYes(() => left()[0], b.modal, remark, () => left().length < count);
+      if (!res.ok && /did not open/.test(res.error)) { await openDocs(pics(), true); res = await fillYes(() => left()[0], b.modal, remark, () => left().length < count); }
+      if (!res.ok) return { ...res, debug: left().map((x) => x.getAttribute('ng-click')).join('; ') + ' | forms: ' + $$('.modal').map((m) => m.id).join(', ') };
     }
     return { ok: false, error: 'too many products' };
   }
   /** "Exempted from Remote/Site Assessment" = No, as in the final remark ("There is no exemption to any parameter"). */
   async function setNotExempted() {
     const g = guard(); if (g) return g;
-    const q = '#elements-tab-pane input[type=radio][ng-model="s.IsAssessmentExcempted"][value="No"]';
-    let changed = 0;
-    for (const r of $$(q).filter((x) => !x.closest('.ng-hide') && !x.checked)) { r.click(); changed++; await sleep(400); await dismissNotices(''); }
-    return { ok: true, changed };
+    noAnimation();
+    const all = () => $$('#elements-tab-pane input[type=radio][ng-model="s.IsAssessmentExcempted"][value="No"]').filter((x) => !x.closest('.ng-hide'));
+    const n = all().length; let wait = 1500;
+    if (!n) return { ok: false, error: 'the question was not found, please set it yourself' };
+    for (const r of all().filter((x) => !x.checked)) { r.click(); if (await waitFor(() => noticeBtn(''), wait, 20)) await dismissNotices(''); else wait = 150; }
+    const open = all().filter((x) => !x.checked).length;
+    return open ? { ok: false, error: `${open} of ${n} are still not set to No` } : { ok: true };
   }
 
-  const H = { getCase, getList, fillClause, fillBasic, setNotExempted };
+  const H = { getCase, getList, openAll, fillClause, fillBasic, setNotExempted };
   chrome.runtime.onMessage.addListener((msg, _s, send) => {
     if (!msg || !Object.hasOwn(H, msg.action)) return false;
     Promise.resolve().then(() => H[msg.action](msg)).then(send, (e) => send({ ok: false, error: String((e && e.message) || e) }));

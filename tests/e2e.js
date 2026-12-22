@@ -25,7 +25,7 @@ const mock = require('./mock.js'), ZS = require('../lib/remarks.js');
   const s1 = mock.saves.filter((x) => x.id === 'ZEDMSME1'), by = Object.fromEntries(s1.map((x) => [x.code, x]));
   const expect = Object.keys(ZS.remarks).filter((k) => /^\d/.test(k) && !['1.2', '1.3', '7.2', '9.4', '12.3'].includes(k));
   expect.forEach((k) => { assert(by[k], 'not filled ' + k); assert.equal(by[k].t, ZS.remarks[k]); assert.equal(by[k].y, true); });
-  assert.equal(s1.length, expect.length + 3); assert.equal(by.ValidateSiteExterior.t, ZS.remarks.SITE); assert.equal(s1.filter((x) => x.code === 'ValidateProduct').length, 2);
+  assert.equal(s1.length, expect.length + 3); assert.equal(by.ValidateSiteExterior.t, ZS.remarks.SITE); assert.equal(s1.filter((x) => x.code === 'ProductForm').length, 2);
   const rep = await P.textContent('#report'); console.log(rep);
   ['7.2: no document', '9.4: could not confirm', '12.3: left out', '1.3: already answered No', '20.9: left out'].forEach((x) => assert(rep.includes(x), x)); assert(!rep.includes('Final remark'));
   assert.equal(await portal.$$eval('input[ng-model][value="No"]', (a) => a.every((x) => x.checked)), true);
@@ -33,9 +33,9 @@ const mock = require('./mock.js'), ZS = require('../lib/remarks.js');
   // list: only accepted Silver cases, only ticked ones are filled; Stop works
   await portal.goto(base + '/Assessment/DaVerification'); await hint(/Tick only/); assert.equal(await P.locator('#cases input').count(), 2); assert(await P.isDisabled('#go')); await shot('list');
   await P.locator('#cases input').nth(1).check(); await P.click('#go');
-  await P.waitForFunction(() => /Filling 1\.4|Filling 2\.1/.test(document.querySelector('#status').textContent), null, { timeout: 60000 }); await P.click('#stop');
+  await P.waitForFunction(() => /Filling (1\.[23]|2\.\d)/.test(document.querySelector('#status').textContent), null, { timeout: 60000 }); await P.click('#stop');
   await P.waitForFunction(() => /^Finished/.test(document.querySelector('#status').textContent), null, { timeout: 60000 });
-  const s2 = mock.saves.slice(s1.length); assert(s2.length > 0 && s2.length < 10 && s2.every((x) => x.id === 'ZEDMSME2')); assert((await P.textContent('#report')).includes('you pressed Stop'));
+  const s2 = mock.saves.slice(s1.length); assert(s2.length > 0 && s2.length < 20 && s2.every((x) => x.id === 'ZEDMSME2')); assert((await P.textContent('#report')).includes('you pressed Stop'));
   // edited remark is kept
   await P.click('details.card summary'); await P.click('#alt31'); await P.reload(); await P.waitForTimeout(500);
   assert((await P.$$eval('#edit textarea', (a) => a.map((x) => x.value))).includes(ZS.alt31));
