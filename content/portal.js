@@ -82,7 +82,7 @@
     el.addEventListener('click', stop, { capture: true, once: true });
     el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
   }
-  /** Fast pass: click them all. Slow pass: one at a time, waiting for each picture to show and closing it. */
+  /** Basic Info photos. Fast pass: click them all. Slow pass: one at a time, waiting for each picture to show and closing it. */
   async function openDocs(els, slow) {
     for (const el of els) {
       clickDoc(el);
@@ -90,6 +90,39 @@
     }
     if (!slow) await waitFor(imagePopup, 60, 20);
     await closeImage();
+  }
+  // The portal saves each opened document and then redraws the whole table, so an icon found earlier may be gone: always look it up again.
+  // An opened document gets a different icon; that is how we know the portal registered it.
+  const look = (el) => [el, ...$$('img, i, span, svg', el)].map((x) => `${x.getAttribute('src') || ''} ${x.getAttribute('class') || ''}`).join('|');
+  const first = new Map(), OPEN = new Set();               // first look of each document; looks that mean "opened"
+  const openedNow = (code, i) => {
+    const r = rowOf(code), el = r && docs(r)[i];
+    if (!r || answer(r) || clauseBtn(r)) return true;       // Validate is there: nothing more to open in this clause
+    if (!el) return false;
+    const k = code + '#' + i, l = look(el);
+    if (!first.has(k)) first.set(k, l);
+    if (first.get(k) !== l) OPEN.add(l);
+    return OPEN.has(l);
+  };
+  let lanes = 6;
+  async function openClauses(codes) {
+    for (let round = 0; round < 4; round++) {
+      const jobs = codes.flatMap((c) => { const r = rowOf(c); return r ? docs(r).map((_, i) => [c, i]) : []; }).filter(([c, i]) => !openedNow(c, i));
+      if (!jobs.length) return;
+      let next = 0, missed = 0;
+      const lane = async () => {
+        while (next < jobs.length) {
+          const [c, i] = jobs[next++];
+          if (openedNow(c, i)) continue;
+          const el = docs(rowOf(c))[i]; if (!el) continue;
+          clickDoc(el);
+          if (!(await waitFor(() => openedNow(c, i), 3000, 25))) missed++;
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(lanes, jobs.length) }, lane));
+      await closeImage();
+      if (missed > jobs.length / 3) lanes = 1;             // the portal does not cope with several at once: go one by one
+    }
   }
   const noticeBtn = (exceptId) => $$('.swal2-confirm, .swal-button--confirm, .sweet-alert.visible .confirm, .bootbox .btn-primary').find(visible)
     || $$('.modal.show').filter((m) => m.id !== exceptId && shown(m) && !$('textarea', m) && !$('input[type=checkbox]', m)).map((m) => $$('button, input[type=button], a.btn', m).find((x) => /^(ok|close)$/i.test(cap(x)))).find(Boolean);
@@ -139,7 +172,7 @@
   async function openAll({ codes }) {
     const g = guard(); if (g) return g;
     noAnimation();
-    for (const c of codes) { const r = rowOf(c); if (r && !answer(r) && !clauseBtn(r)) await openDocs(docs(r), false); }
+await openClauses(codes);
     return { ok: true };
   }
   async function fillClause({ code, remark }) {
@@ -149,8 +182,8 @@
     if (answer(r)) return { ok: true, skipped: true };
     const ready = () => { r = rowOf(code); return r && clauseBtn(r); };
     if (!docs(r).length && !ready()) return { ok: false, error: 'no document is uploaded, so Validate is not shown' };
-    if (!(await waitFor(ready, 1500, 30))) { await openDocs(docs(rowOf(code)), true); await waitFor(ready, 4000, 30); }
-    if (!ready()) return { ok: false, error: `Validate did not appear after opening ${docs(rowOf(code)).length} documents`, debug: describe(rowOf(code)) };
+    if (!(await waitFor(ready, 400, 25))) { await openClauses([code]); await waitFor(ready, 2500, 25); }
+    if (!ready()) return { ok: false, error: `Validate did not appear (${docs(rowOf(code)).filter((_, i) => openedNow(code, i)).length} of ${docs(rowOf(code)).length} documents opened)`, debug: docs(rowOf(code)).map(look).join('; ').slice(0, 700) + ' || ' + describe(rowOf(code)) };
     return fillYes(ready, 'AssessorRemarks', remark, () => answer(rowOf(code)) === 'Yes');
   }
   async function fillBasic({ kind, remark }) {
@@ -180,7 +213,7 @@
     const all = () => $$('#elements-tab-pane input[type=radio][ng-model="s.IsAssessmentExcempted"][value="No"]').filter((x) => !x.closest('.ng-hide'));
     const n = all().length; let wait = 1500;
     if (!n) return { ok: false, error: 'the question was not found, please set it yourself' };
-    for (const r of all().filter((x) => !x.checked)) { r.click(); if (await waitFor(() => noticeBtn(''), wait, 20)) await dismissNotices(''); else wait = 150; }
+    for (const r of all().filter((x) => !x.checked)) { r.click(); if (await waitFor(() => noticeBtn(''), wait, 20)) await dismissNotices(''); else wait = 40; }
     const open = all().filter((x) => !x.checked).length;
     return open ? { ok: false, error: `${open} of ${n} are still not set to No` } : { ok: true };
   }

@@ -76,7 +76,7 @@
   async function fillCase(codes, prefix) {
     const left = [], tech = []; let done = 0, halted = false;
     const nums = codes.filter((c) => /^\d/.test(c));
-    for (let i = 0; i < nums.length && !stop; i += 6) { status(`${prefix}Opening documents`); progress(i, nums.length); await send({ action: 'openAll', codes: nums.slice(i, i + 6) }); }
+    for (let i = 0; i < nums.length && !stop; i += 12) { status(`${prefix}Opening documents`); progress(i, nums.length); await send({ action: 'openAll', codes: nums.slice(i, i + 12) }); }
     for (let i = 0; i < codes.length; i++) {
       if (stop) { halted = true; left.push(...codes.slice(i).map((c) => `${c}: not reached, you pressed Stop`)); break; }
       const code = codes[i];
